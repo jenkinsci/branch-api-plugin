@@ -50,4 +50,17 @@ final class WorkspaceLocatorImplAltDirTest {
         assertThat(rje.call(r -> r.jenkins.getWorkspaceFor(r.createProject(Folder.class, "dir").createProject(FreeStyleProject.class, "prj")).getRemote()), is(tmp.resolve("dir_prj").toString()));
     }
 
+    @Test
+    void preserveFoldersSystemProperty() throws Throwable {
+        var ws = tmp.toString();
+        rje.javaOptions(
+                "-Djenkins.model.Jenkins.workspacesDir=" + ws + "/${ITEM_FULL_NAME}",
+                "-D" + WorkspaceLocatorImpl.class.getName() + ".MODE=ENABLED",
+                "-D" + WorkspaceLocatorImpl.class.getName() + ".PRESERVE_FOLDERS=true");
+        rje.startJenkins();
+        assertThat(
+                rje.call(r -> r.jenkins.getWorkspaceFor(r.createProject(Folder.class, "team-a").createProject(Folder.class, "sub").createProject(FreeStyleProject.class, "my job")).getRemote()),
+                is(tmp.resolve("team-a").resolve("sub").resolve("my_job").toString()));
+    }
+
 }
