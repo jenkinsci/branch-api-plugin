@@ -55,8 +55,14 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.Iterator;
 import java.util.LinkedList;
@@ -126,6 +132,18 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
      * and the automatic cleanup is useful for pretty much everyone, since {@link WorkspaceCleanupThread} is unreliable.
      */
     static /* not final */ Mode MODE = Mode.valueOf(System.getProperty(WorkspaceLocatorImpl.class.getName() + ".MODE", Mode.MULTIBRANCH_ONLY.name()));
+
+    /**
+     * Whether to preserve the folder hierarchy from {@link TopLevelItem#getFullName}
+     * in newly allocated workspace paths (for example, {@code folder/repo/sanitized_branch}
+     * instead of flattening all segments into a single top-level directory).
+     * When {@code true}, parent folder segments mirror Jenkins Core's standard workspace
+     * layout ({@code ${ITEM_FULL_NAME}}) while the leaf workspace directory name is still
+     * sanitized, bounded by {@link #MAX_LENGTH}, uniquified, and tracked in
+     * {@link #INDEX_FILE_NAME} for automatic cleanup and moves.
+     * @see "JENKINS-76178"
+     */
+    static /* not final */ boolean PRESERVE_FOLDERS = SystemProperties.getBoolean(WorkspaceLocatorImpl.class.getName() + ".PRESERVE_FOLDERS", false);
 
     /**
      * File containing pairs of lines tracking workspaces.
@@ -201,7 +219,7 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                 if (PATH_MAX != 0 && item.getParent() instanceof MultiBranchProject) {
                     path = minimize(fullName);
                     FilePath dir = workspace.child(path);
-                    if (dir.isDirectory()) {
+                    if (dir.isDirectory() && !index.containsValue(path)) {
                         index.put(fullName, path);
                         save(index, workspace);
                         LOGGER.log(Level.FINE, "detected existing workspace {0} under old naming scheme for {1} on {2}", new Object[] {dir, item, node});
@@ -210,7 +228,7 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                 }
                 // Plain default:
                 FilePath dir = workspace.child(fullName);
-                if (dir.isDirectory()) {
+                if (dir.isDirectory() && !index.containsValue(fullName)) {
                     index.put(fullName, fullName);
                     save(index, workspace);
                     LOGGER.log(Level.FINE, "using plain default location {0} for {1} on {2}", new Object[] {dir, item, node});
@@ -221,11 +239,14 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                     return null;
                 }
                 // Allocate:
-                String mnemonic = mnemonicOf(fullName);
+                String folderPrefix = PRESERVE_FOLDERS ? folderPrefixOf(fullName) : null;
+                String leafInput = folderPrefix != null ? fullName.substring(fullName.lastIndexOf('/') + 1) : fullName;
+                String mnemonic = mnemonicOf(leafInput);
                 for (int i = 1; ; i++) {
-                    path = StringUtils.right(i > 1 ? mnemonic + "_" + i : mnemonic, MAX_LENGTH);
-                    path = replaceLeadingHyphen(path);
-                    if (index.containsValue(path)) {
+                    String leaf = StringUtils.right(i > 1 ? mnemonic + "_" + i : mnemonic, MAX_LENGTH);
+                    leaf = replaceLeadingHyphen(leaf);
+                    path = folderPrefix != null ? folderPrefix + "/" + leaf : leaf;
+                    if (path.equals(INDEX_FILE_NAME) || index.containsValue(path)) {
                         LOGGER.log(Level.FINER, "index collision on {0} for {1} on {2}", new Object[] {path, item, node});
                     } else {
                         dir = workspace.child(path);
@@ -312,6 +333,85 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
         }
     }
 
+    private static boolean hasIndexPrefix(Map<String, String> index, String dirPrefix) {
+        String prefixWithSlash = dirPrefix + "/";
+        for (String p : index.values()) {
+            if (p.equals(dirPrefix) || p.startsWith(prefixWithSlash)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Removes now-empty ancestor directories under {@code workspace} for a removed
+     * or moved nested workspace path, stopping before {@code workspace} itself or
+     * any ancestor that is still referenced in {@code index} or non-empty on disk.
+     * Caller must hold {@link #lockFor}.
+     */
+    private static void pruneEmptyParents(FilePath workspace, String relativePath, Map<String, String> index) {
+        int slash = relativePath.lastIndexOf('/');
+        if (slash <= 0) {
+            return;
+        }
+        List<String> candidates = new ArrayList<>();
+        String prefix = relativePath.substring(0, slash);
+        while (true) {
+            if (hasIndexPrefix(index, prefix)) {
+                break;
+            }
+            candidates.add(prefix);
+            int prevSlash = prefix.lastIndexOf('/');
+            if (prevSlash <= 0) {
+                break;
+            }
+            prefix = prefix.substring(0, prevSlash);
+        }
+        if (candidates.isEmpty()) {
+            return;
+        }
+        try {
+            workspace.act(new PruneEmptyDirs(candidates));
+        } catch (IOException | InterruptedException x) {
+            LOGGER.log(Level.FINE, "could not prune empty parent workspace directories under " + workspace, x);
+        }
+    }
+
+    private static final class PruneEmptyDirs extends MasterToSlaveFileCallable<Void> {
+        private static final long serialVersionUID = 1;
+        private final String[] relativePaths;
+        PruneEmptyDirs(List<String> relativePaths) {
+            this.relativePaths = relativePaths.toArray(new String[0]);
+        }
+        @Override
+        public Void invoke(File f, VirtualChannel channel) throws IOException, InterruptedException {
+            Path root = f.toPath().normalize();
+            for (String rel : relativePaths) {
+                Path dir = root.resolve(rel).normalize();
+                if (!dir.startsWith(root) || dir.equals(root)) {
+                    break;
+                }
+                if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+                    if (Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+                        break;
+                    }
+                    continue;
+                }
+                try {
+                    Files.delete(dir);
+                } catch (DirectoryNotEmptyException x) {
+                    break;
+                } catch (NoSuchFileException x) {
+                    // Already deleted concurrently; continue checking parent.
+                } catch (IOException x) {
+                    LOGGER.log(Level.FINE, "could not prune empty parent workspace directory " + dir, x);
+                    break;
+                }
+            }
+            return null;
+        }
+    }
+
     // Avoiding WeakHashMap<Node, T> since Slave overrides hashCode/equals
     private final LoadingCache<Node, Object> nodeLocks = Caffeine.newBuilder().weakKeys().build(node -> {
         // Avoiding new Object() to prepare for http://cr.openjdk.java.net/~briangoetz/valhalla/sov/02-object-model.html
@@ -357,6 +457,35 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
     private static String mnemonicOf(String name) {
         // Do not need the complexity of NameMangler here, since we uniquify as needed.
         return name.replaceAll("(%[0-9A-F]{2}|[^a-zA-Z0-9-_.])+", "_");
+    }
+
+    @CheckForNull
+    static String folderPrefixOf(String fullName) {
+        int lastSlash = fullName.lastIndexOf('/');
+        if (lastSlash <= 0) {
+            return null;
+        }
+        String rawPrefix = fullName.substring(0, lastSlash);
+        String[] segments = rawPrefix.split("/", -1);
+        StringBuilder sb = new StringBuilder(rawPrefix.length());
+        for (int i = 0; i < segments.length; i++) {
+            if (i > 0) {
+                sb.append('/');
+            }
+            sb.append(sanitizeFolderSegment(segments[i], i == 0));
+        }
+        return sb.toString();
+    }
+
+    private static String sanitizeFolderSegment(String segment, boolean topLevel) {
+        String sanitized = segment.replaceAll("(%[0-9A-Fa-f]{2}|\\\\)+", "_");
+        if (sanitized.isEmpty() || sanitized.equals(".") || sanitized.equals("..")) {
+            return "_";
+        }
+        if (topLevel && sanitized.equals(INDEX_FILE_NAME)) {
+            return sanitized + "_";
+        }
+        return sanitized;
     }
 
     private static String replaceLeadingHyphen(String name) {
@@ -497,20 +626,25 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                         if (parent == null) { // unlikely but just in case
                             return;
                         }
-                        List<FilePath> dirs = parent.listDirectories();
-                        for (FilePath child : dirs) {
-                            String childName = child.getName();
-                            if (childName.equals(base) || childName.startsWith(base + COMBINATOR)) {
-                                LOGGER.log(Level.INFO, "deleting obsolete workspace {0} on {1}", new Object[] {child, nodeName});
-                                child.deleteRecursive();
+                        if (parent.isDirectory()) {
+                            List<FilePath> dirs = parent.listDirectories();
+                            for (FilePath child : dirs) {
+                                String childName = child.getName();
+                                if (childName.equals(base) || childName.startsWith(base + COMBINATOR)) {
+                                    LOGGER.log(Level.INFO, "deleting obsolete workspace {0} on {1}", new Object[] {child, nodeName});
+                                    child.deleteRecursive();
+                                }
                             }
                         }
                         FilePath workspace = getWorkspaceRoot(node);
                         if (workspace != null) {
                             synchronized (lockFor(node)) {
                                 Map<String, String> index = load(workspace);
-                                index.remove(tli.getFullName());
+                                String removedPath = index.remove(tli.getFullName());
                                 save(index, workspace);
+                                if (removedPath != null) {
+                                    pruneEmptyParents(workspace, removedPath, index);
+                                }
                             }
                         }
                     } catch (IOException | InterruptedException x) {
@@ -563,28 +697,38 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                             return;
                         }
                         t.setName(oldName + ": moving workspace from " + from + " to " + to + " on " + nodeName);
-                        String base = from.getName();
-                        FilePath parent = from.getParent();
-                        if (parent == null) {
-                            return;
-                        }
-                        assert parent.equals(to.getParent());
-                        List<FilePath> dirs = parent.listDirectories();
-                        for (FilePath child : dirs) {
-                            String childName = child.getName();
-                            if (childName.equals(base) || childName.startsWith(base + COMBINATOR)) {
-                                FilePath target = to.withSuffix(childName.substring(base.length()));
-                                LOGGER.log(Level.INFO, "moving workspace {0} to {1} on {2}", new Object[] {child, target, nodeName});
-                                child.renameTo(target);
+                        if (!from.equals(to)) {
+                            String base = from.getName();
+                            FilePath parent = from.getParent();
+                            if (parent == null) {
+                                return;
+                            }
+                            if (parent.isDirectory()) {
+                                List<FilePath> dirs = parent.listDirectories();
+                                for (FilePath child : dirs) {
+                                    String childName = child.getName();
+                                    if (childName.equals(base) || childName.startsWith(base + COMBINATOR)) {
+                                        FilePath target = to.withSuffix(childName.substring(base.length()));
+                                        FilePath targetParent = target.getParent();
+                                        if (targetParent != null) {
+                                            targetParent.mkdirs();
+                                        }
+                                        LOGGER.log(Level.INFO, "moving workspace {0} to {1} on {2}", new Object[] {child, target, nodeName});
+                                        child.renameTo(target);
+                                    }
+                                }
                             }
                         }
                         FilePath workspace = getWorkspaceRoot(node);
                         if (workspace != null) {
                             synchronized (lockFor(node)) {
                                 Map<String, String> index = load(workspace);
-                                index.remove(oldFullName);
+                                String oldPath = index.remove(oldFullName);
                                 assert index.containsKey(newFullName); // locate(…, true) should have added it
                                 save(index, workspace);
+                                if (oldPath != null) {
+                                    pruneEmptyParents(workspace, oldPath, index);
+                                }
                             }
                         }
                     } catch (IOException | InterruptedException x) {
@@ -620,6 +764,7 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
             synchronized (lockFor(node)) {
                 Map<String, String> index = load(workspace);
                 boolean modified = false;
+                List<String> removedPaths = new ArrayList<>();
                 try (ACLContext as = ACL.as2(ACL.SYSTEM2)) {
                     Iterator<Map.Entry<String, String>> it = index.entrySet().iterator();
                     while (it.hasNext()) {
@@ -629,24 +774,30 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                             String path = entry.getValue();
                             it.remove();
                             modified = true;
-                            for (FilePath child : workspace.listDirectories()) {
-                                String childName = child.getName();
-                                if (childName.equals(path) || childName.startsWith(path + COMBINATOR)) {
-                                    listener.getLogger().println("deleting obsolete workspace " + child);
-                                    try {
-                                        child.deleteRecursive();
-                                    } catch (IOException x) {
-                                        //Prevent flooding logs if recursive delete fails
-                                        if (x.getSuppressed().length != 0) {
-                                            IOException e = new IOException(x.getMessage(), x.getCause());
-                                            e.setStackTrace(x.getStackTrace());
-                                            LOGGER.log(Level.WARNING, "could not delete workspace " + child + " on " + node.getNodeName() + " check finer logs for more information", e);
-                                            LOGGER.log(Level.FINE, "could not delete workspace " + child + " on " + node.getNodeName() , x);
-                                        } else {
-                                            LOGGER.log(Level.WARNING, "could not delete workspace " + child + " on " + node.getNodeName(), x);
+                            removedPaths.add(path);
+                            FilePath loc = workspace.child(path);
+                            FilePath parent = loc.getParent();
+                            String base = loc.getName();
+                            if (parent != null && parent.isDirectory()) {
+                                for (FilePath child : parent.listDirectories()) {
+                                    String childName = child.getName();
+                                    if (childName.equals(base) || childName.startsWith(base + COMBINATOR)) {
+                                        listener.getLogger().println("deleting obsolete workspace " + child);
+                                        try {
+                                            child.deleteRecursive();
+                                        } catch (IOException x) {
+                                            //Prevent flooding logs if recursive delete fails
+                                            if (x.getSuppressed().length != 0) {
+                                                IOException e = new IOException(x.getMessage(), x.getCause());
+                                                e.setStackTrace(x.getStackTrace());
+                                                LOGGER.log(Level.WARNING, "could not delete workspace " + child + " on " + node.getNodeName() + " check finer logs for more information", e);
+                                                LOGGER.log(Level.FINE, "could not delete workspace " + child + " on " + node.getNodeName() , x);
+                                            } else {
+                                                LOGGER.log(Level.WARNING, "could not delete workspace " + child + " on " + node.getNodeName(), x);
+                                            }
+                                            listener.getLogger().println("could not delete workspace " + child  + " on " + node.getNodeName()
+                                                                            + " , wrong file ownership? Review exception in jenkins log and manually remove the directory");
                                         }
-                                        listener.getLogger().println("could not delete workspace " + child  + " on " + node.getNodeName()
-                                                                        + " , wrong file ownership? Review exception in jenkins log and manually remove the directory");
                                     }
                                 }
                             }
@@ -655,6 +806,9 @@ public class WorkspaceLocatorImpl extends WorkspaceLocator {
                 }
                 if (modified) {
                     save(index, workspace);
+                    for (String removedPath : removedPaths) {
+                        pruneEmptyParents(workspace, removedPath, index);
+                    }
                 }
             }
         }

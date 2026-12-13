@@ -24,9 +24,11 @@
 
 package jenkins.branch;
 
+import com.cloudbees.hudson.plugins.folder.Folder;
 import hudson.FilePath;
 import hudson.Functions;
 import hudson.model.FreeStyleProject;
+import hudson.model.Items;
 import hudson.scm.NullSCM;
 import hudson.slaves.DumbSlave;
 import hudson.slaves.WorkspaceList;
@@ -53,6 +55,7 @@ import static jenkins.branch.NoTriggerBranchPropertyTest.showComputation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -74,6 +77,7 @@ class WorkspaceLocatorImplTest {
     private File tmp;
 
     private WorkspaceLocatorImpl.Mode origMode;
+    private boolean origPreserveFolders;
 
     @SuppressWarnings("deprecation")
     @BeforeEach
@@ -81,11 +85,13 @@ class WorkspaceLocatorImplTest {
         r = rule;
         WorkspaceLocatorImpl.PATH_MAX = WorkspaceLocatorImpl.PATH_MAX_DEFAULT;
         origMode = WorkspaceLocatorImpl.MODE;
+        origPreserveFolders = WorkspaceLocatorImpl.PRESERVE_FOLDERS;
     }
 
     @AfterEach
     void restoreMode() {
         WorkspaceLocatorImpl.MODE = origMode;
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = origPreserveFolders;
     }
 
     @WithoutJenkins
@@ -278,6 +284,268 @@ class WorkspaceLocatorImplTest {
         assertEquals("_project-with-a-rather-long-name", firstWs.getName());
         firstWs.deleteRecursive();
         assertEquals("roject-with-a-rather-long-name_2", r.buildAndAssertSuccess(r.createFreeStyleProject("second-project-with-a-rather-long-name")).getWorkspace().getName());
+    }
+
+    @WithoutJenkins
+    @Issue("JENKINS-76178")
+    @Test
+    void folderPrefixOf() {
+        assertNull(WorkspaceLocatorImpl.folderPrefixOf("top-level"));
+        assertEquals("repo", WorkspaceLocatorImpl.folderPrefixOf("repo/main"));
+        assertEquals("a-team/sub-team/my-repo", WorkspaceLocatorImpl.folderPrefixOf("a-team/sub-team/my-repo/feature%2F123"));
+        assertEquals("My Team/my-repo", WorkspaceLocatorImpl.folderPrefixOf("My Team/my-repo/main"));
+        assertEquals("org/group_subgroup", WorkspaceLocatorImpl.folderPrefixOf("org/group%2Fsubgroup/main"));
+        assertEquals("org/_", WorkspaceLocatorImpl.folderPrefixOf("org/%2E%2E/main"));
+        assertEquals("_/_", WorkspaceLocatorImpl.folderPrefixOf(".././main"));
+        assertEquals("workspaces.txt_", WorkspaceLocatorImpl.folderPrefixOf("workspaces.txt/main"));
+        assertEquals("team/workspaces.txt", WorkspaceLocatorImpl.folderPrefixOf("team/workspaces.txt/main"));
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersLocate() throws Exception {
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        Folder team = r.createProject(Folder.class, "a-team");
+        Folder sub = team.createProject(Folder.class, "sub-team");
+        FreeStyleProject regular = sub.createProject(FreeStyleProject.class, "regular-job");
+        MultiBranchImpl repo = sub.createProject(MultiBranchImpl.class, "my-repo");
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("feature/AGT-5467", new NullSCM())));
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("very-long-prefix-for-feature/AGT-5467-branch-name", new NullSCM())));
+        repo.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        showComputation(repo);
+
+        FreeStyleProject branch = r.jenkins.getItemByFullName("a-team/sub-team/my-repo/feature%2FAGT-5467", FreeStyleProject.class);
+        assertNotNull(branch);
+        FreeStyleProject longBranch = r.jenkins.getItemByFullName("a-team/sub-team/my-repo/very-long-prefix-for-feature%2FAGT-5467-branch-name", FreeStyleProject.class);
+        assertNotNull(longBranch);
+
+        // Regular job and multibranch job share the exact same team/sub-team parent folder hierarchy
+        assertEquals(r.jenkins.getRootPath().child("workspace/a-team/sub-team/regular-job"), r.jenkins.getWorkspaceFor(regular));
+        assertEquals(r.jenkins.getRootPath().child("workspace/a-team/sub-team/my-repo/feature_AGT-5467"), r.jenkins.getWorkspaceFor(branch));
+        assertEquals(r.jenkins.getRootPath().child("workspace/a-team/sub-team/my-repo/for-feature_AGT-5467-branch-name"), r.jenkins.getWorkspaceFor(longBranch));
+        assertTrue(r.jenkins.getWorkspaceFor(longBranch).getName().length() <= WorkspaceLocatorImpl.MAX_LENGTH);
+
+        DumbSlave slave = r.createOnlineSlave();
+        assertEquals(slave.getWorkspaceRoot().child("a-team/sub-team/my-repo/feature_AGT-5467"), slave.getWorkspaceFor(branch));
+        assertEquals(slave.getWorkspaceRoot().child("a-team/sub-team/regular-job"), slave.getWorkspaceFor(regular));
+
+        // Top-level multibranch still places branches under its own repo directory
+        MultiBranchImpl topMb = r.createProject(MultiBranchImpl.class, "top-repo");
+        topMb.getSourcesList().add(new BranchSource(new SingleSCMSource("dev/flow", new NullSCM())));
+        topMb.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject topBranch = r.jenkins.getItemByFullName("top-repo/dev%2Fflow", FreeStyleProject.class);
+        assertNotNull(topBranch);
+        assertEquals(r.jenkins.getRootPath().child("workspace/top-repo/dev_flow"), r.jenkins.getWorkspaceFor(topBranch));
+
+        // MODE=ENABLED also preserves parent folders for standalone jobs
+        WorkspaceLocatorImpl.MODE = WorkspaceLocatorImpl.Mode.ENABLED;
+        FreeStyleProject special = team.createProject(FreeStyleProject.class, "job's name");
+        assertEquals(r.jenkins.getRootPath().child("workspace/a-team/job_s_name"), r.jenkins.getWorkspaceFor(special));
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersUniquificationAndTeamIsolation() throws Exception {
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        Folder teamA = r.createProject(Folder.class, "team-a");
+        Folder teamB = r.createProject(Folder.class, "team-b");
+
+        MultiBranchImpl repoA = teamA.createProject(MultiBranchImpl.class, "shared-service");
+        repoA.getSourcesList().add(new BranchSource(new SingleSCMSource("feature/one", new NullSCM())));
+        repoA.getSourcesList().add(new BranchSource(new SingleSCMSource("feature_one", new NullSCM())));
+        repoA.scheduleBuild2(0).getFuture().get();
+
+        MultiBranchImpl repoB = teamB.createProject(MultiBranchImpl.class, "shared-service");
+        repoB.getSourcesList().add(new BranchSource(new SingleSCMSource("feature/one", new NullSCM())));
+        repoB.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+
+        FreeStyleProject aSlash = r.jenkins.getItemByFullName("team-a/shared-service/feature%2Fone", FreeStyleProject.class);
+        FreeStyleProject aUnder = r.jenkins.getItemByFullName("team-a/shared-service/feature_one", FreeStyleProject.class);
+        FreeStyleProject bSlash = r.jenkins.getItemByFullName("team-b/shared-service/feature%2Fone", FreeStyleProject.class);
+        assertNotNull(aSlash);
+        assertNotNull(aUnder);
+        assertNotNull(bSlash);
+
+        FilePath wsA1 = r.jenkins.getWorkspaceFor(aSlash);
+        FilePath wsA2 = r.jenkins.getWorkspaceFor(aUnder);
+        FilePath wsB1 = r.jenkins.getWorkspaceFor(bSlash);
+
+        // Both colliding branches under team-a/shared-service stay inside that folder and are uniquified
+        assertEquals(r.jenkins.getRootPath().child("workspace/team-a/shared-service"), wsA1.getParent());
+        assertEquals(r.jenkins.getRootPath().child("workspace/team-a/shared-service"), wsA2.getParent());
+        assertFalse(wsA1.equals(wsA2));
+        assertTrue(wsA1.getName().equals("feature_one") || wsA2.getName().equals("feature_one"));
+        assertTrue(wsA1.getName().equals("feature_one_2") || wsA2.getName().equals("feature_one_2"));
+
+        // team-b/shared-service/feature/one gets its own un-suffixed workspace in team-b
+        assertEquals(r.jenkins.getRootPath().child("workspace/team-b/shared-service/feature_one"), wsB1);
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersDeleteAndPrune() throws Exception {
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        Folder teamA = r.createProject(Folder.class, "team-a");
+        FreeStyleProject siblingJob = teamA.createProject(FreeStyleProject.class, "freestyle-job");
+        MultiBranchImpl repoA = teamA.createProject(MultiBranchImpl.class, "my-repo");
+        BranchSource mainSrc = new BranchSource(new SingleSCMSource("main", new NullSCM()));
+        BranchSource pr1Src = new BranchSource(new SingleSCMSource("PR/1", new NullSCM()));
+        repoA.getSourcesList().add(mainSrc);
+        repoA.getSourcesList().add(pr1Src);
+        repoA.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+
+        DumbSlave slave = r.createOnlineSlave();
+        siblingJob.setAssignedNode(slave);
+        r.buildAndAssertSuccess(siblingJob);
+
+        FreeStyleProject main = r.jenkins.getItemByFullName("team-a/my-repo/main", FreeStyleProject.class);
+        FreeStyleProject pr1 = r.jenkins.getItemByFullName("team-a/my-repo/PR%2F1", FreeStyleProject.class);
+        assertNotNull(main);
+        assertNotNull(pr1);
+        main.setAssignedNode(slave);
+        pr1.setAssignedNode(slave);
+        r.buildAndAssertSuccess(main);
+        r.buildAndAssertSuccess(pr1);
+        try (WorkspaceList.Lease lease = slave.toComputer().getWorkspaceList().acquire(slave.getWorkspaceFor(pr1))) {
+            r.buildAndAssertSuccess(pr1);
+        }
+        assertTrue(slave.getWorkspaceRoot().child("team-a/my-repo/PR_1").isDirectory());
+        assertTrue(slave.getWorkspaceRoot().child("team-a/my-repo/PR_1@2").isDirectory());
+
+        // Delete PR/1: removes PR_1 and PR_1@2, keeps main and repo directory
+        repoA.getSourcesList().remove(pr1Src);
+        repoA.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        WorkspaceLocatorImpl.Deleter.waitForTasksToFinish();
+        assertFalse(slave.getWorkspaceRoot().child("team-a/my-repo/PR_1").exists());
+        assertFalse(slave.getWorkspaceRoot().child("team-a/my-repo/PR_1@2").exists());
+        assertTrue(slave.getWorkspaceRoot().child("team-a/my-repo/main").isDirectory());
+
+        // Delete entire multibranch project: prunes empty my-repo, preserves team-a (still holds freestyle-job)
+        repoA.delete();
+        WorkspaceLocatorImpl.Deleter.waitForTasksToFinish();
+        assertFalse(slave.getWorkspaceRoot().child("team-a/my-repo").exists());
+        assertTrue(slave.getWorkspaceRoot().child("team-a/freestyle-job").isDirectory());
+
+        // Delete folder whose only workspace was a multibranch project: prunes both repo and team folder
+        Folder teamB = r.createProject(Folder.class, "team-b");
+        MultiBranchImpl repoB = teamB.createProject(MultiBranchImpl.class, "only-repo");
+        repoB.getSourcesList().add(new BranchSource(new SingleSCMSource("main", new NullSCM())));
+        repoB.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject mainB = r.jenkins.getItemByFullName("team-b/only-repo/main", FreeStyleProject.class);
+        assertNotNull(mainB);
+        mainB.setAssignedNode(slave);
+        r.buildAndAssertSuccess(mainB);
+        assertTrue(slave.getWorkspaceRoot().child("team-b/only-repo/main").isDirectory());
+
+        teamB.delete();
+        WorkspaceLocatorImpl.Deleter.waitForTasksToFinish();
+        assertFalse(slave.getWorkspaceRoot().child("team-b").exists());
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersDeleteOffline() throws Exception {
+        assumeFalse(Functions.isWindows() && System.getenv("CI") != null, "TODO observed to fail on Windows https://github.com/jenkinsci/branch-api-plugin/runs/45521728008");
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        Folder team = r.createProject(Folder.class, "team-offline");
+        MultiBranchImpl repo = team.createProject(MultiBranchImpl.class, "repo-offline");
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("dev/flow", new NullSCM())));
+        repo.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject branch = r.jenkins.getItemByFullName("team-offline/repo-offline/dev%2Fflow", FreeStyleProject.class);
+        assertNotNull(branch);
+
+        DumbSlave s = r.createSlave("remote-nested", null, null);
+        branch.setAssignedNode(s);
+        assertEquals(s, r.buildAndAssertSuccess(branch).getBuiltOn());
+        FilePath ws = s.getWorkspaceRoot().child("team-offline/repo-offline/dev_flow");
+        assertTrue(ws.isDirectory());
+        FilePath libsWs = s.getWorkspaceRoot().child("team-offline/repo-offline/dev_flow@libs");
+        libsWs.mkdirs();
+
+        s.toComputer().disconnect(null).get();
+        team.delete();
+        s = (DumbSlave) r.jenkins.getNode("remote-nested");
+        s.toComputer().connect(true).get();
+        assertEquals(Collections.emptyList(), s.getWorkspaceRoot().listDirectories());
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersMoveAcrossFoldersAndRenameFolder() throws Exception {
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        Folder teamA = r.createProject(Folder.class, "team-a");
+        Folder teamB = r.createProject(Folder.class, "team-b");
+        MultiBranchImpl repo = teamA.createProject(MultiBranchImpl.class, "my-repo");
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("feature/move-me", new NullSCM())));
+        repo.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject branch = r.jenkins.getItemByFullName("team-a/my-repo/feature%2Fmove-me", FreeStyleProject.class);
+        assertNotNull(branch);
+
+        DumbSlave s = r.createSlave("remote-move", null, null);
+        branch.setAssignedNode(s);
+        FilePath ws = r.buildAndAssertSuccess(branch).getWorkspace();
+        assertEquals(s.getWorkspaceRoot().child("team-a/my-repo/feature_move-me"), ws);
+        ws.child("marker.txt").write("preserved", null);
+        FilePath sibling = ws.withSuffix("@tmp");
+        sibling.mkdirs();
+        sibling.child("tmp.txt").write("sidecar", null);
+
+        // Move multibranch project from team-a to team-b
+        Items.move(repo, teamB);
+        WorkspaceLocatorImpl.Deleter.waitForTasksToFinish();
+        FreeStyleProject movedBranch = r.jenkins.getItemByFullName("team-b/my-repo/feature%2Fmove-me", FreeStyleProject.class);
+        assertNotNull(movedBranch);
+        FilePath movedWs = s.getWorkspaceFor(movedBranch);
+        assertEquals(s.getWorkspaceRoot().child("team-b/my-repo/feature_move-me"), movedWs);
+        assertTrue(movedWs.child("marker.txt").exists());
+        assertTrue(movedWs.withSuffix("@tmp").child("tmp.txt").exists());
+        assertFalse(s.getWorkspaceRoot().child("team-a").exists());
+
+        // Rename parent folder team-b -> team-c
+        teamB.renameTo("team-c");
+        WorkspaceLocatorImpl.Deleter.waitForTasksToFinish();
+        FreeStyleProject renamedBranch = r.jenkins.getItemByFullName("team-c/my-repo/feature%2Fmove-me", FreeStyleProject.class);
+        assertNotNull(renamedBranch);
+        FilePath renamedWs = s.getWorkspaceFor(renamedBranch);
+        assertEquals(s.getWorkspaceRoot().child("team-c/my-repo/feature_move-me"), renamedWs);
+        assertTrue(renamedWs.child("marker.txt").exists());
+        assertTrue(renamedWs.withSuffix("@tmp").child("tmp.txt").exists());
+        assertFalse(s.getWorkspaceRoot().child("team-b").exists());
+    }
+
+    @Issue("JENKINS-76178")
+    @Test
+    void preserveFoldersBackwardsCompatibleWithExistingIndex() throws Exception {
+        // First build with default flat layout
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = false;
+        Folder team = r.createProject(Folder.class, "team-compat");
+        MultiBranchImpl repo = team.createProject(MultiBranchImpl.class, "my-repo");
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("old-branch", new NullSCM())));
+        repo.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject oldBranch = r.jenkins.getItemByFullName("team-compat/my-repo/old-branch", FreeStyleProject.class);
+        assertNotNull(oldBranch);
+        FilePath oldWs = r.jenkins.getWorkspaceFor(oldBranch);
+        assertEquals(r.jenkins.getRootPath().child("workspace/team-compat_my-repo_old-branch"), oldWs);
+
+        // Enable PRESERVE_FOLDERS: already-indexed branch keeps its existing flat workspace,
+        // while newly discovered branch allocates under the folder hierarchy
+        WorkspaceLocatorImpl.PRESERVE_FOLDERS = true;
+        assertEquals(oldWs, r.jenkins.getWorkspaceFor(oldBranch));
+        repo.getSourcesList().add(new BranchSource(new SingleSCMSource("new/branch", new NullSCM())));
+        repo.scheduleBuild2(0).getFuture().get();
+        r.waitUntilNoActivity();
+        FreeStyleProject newBranch = r.jenkins.getItemByFullName("team-compat/my-repo/new%2Fbranch", FreeStyleProject.class);
+        assertNotNull(newBranch);
+        assertEquals(r.jenkins.getRootPath().child("workspace/team-compat/my-repo/new_branch"), r.jenkins.getWorkspaceFor(newBranch));
     }
 
 }
