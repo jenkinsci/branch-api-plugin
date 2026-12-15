@@ -33,7 +33,6 @@ import hudson.slaves.WorkspaceList;
 import jenkins.branch.harness.MultiBranchImpl;
 import jenkins.scm.impl.SingleSCMSource;
 import org.junit.jupiter.api.AutoClose;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -43,6 +42,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.WithoutJenkins;
 import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
+import org.jvnet.hudson.test.junit.jupiter.FlagExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 import java.io.File;
@@ -75,19 +75,17 @@ class WorkspaceLocatorImplTest {
     @TempDir
     private File tmp;
 
-    private WorkspaceLocatorImpl.Mode origMode;
+    @SuppressWarnings({"unused", "deprecation"})
+    @RegisterExtension
+    private final FlagExtension<Integer> pathMax = new FlagExtension<>(() -> WorkspaceLocatorImpl.PATH_MAX, v -> WorkspaceLocatorImpl.PATH_MAX = v, WorkspaceLocatorImpl.PATH_MAX_DEFAULT);
 
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("unused")
+    @RegisterExtension
+    private final FlagExtension<WorkspaceLocatorImpl.Mode> mode = new FlagExtension<>(() -> WorkspaceLocatorImpl.MODE, v -> WorkspaceLocatorImpl.MODE = v);
+
     @BeforeEach
     void setUp(JenkinsRule rule) {
         r = rule;
-        WorkspaceLocatorImpl.PATH_MAX = WorkspaceLocatorImpl.PATH_MAX_DEFAULT;
-        origMode = WorkspaceLocatorImpl.MODE;
-    }
-
-    @AfterEach
-    void restoreMode() {
-        WorkspaceLocatorImpl.MODE = origMode;
     }
 
     @WithoutJenkins

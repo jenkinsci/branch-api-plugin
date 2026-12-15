@@ -5,11 +5,12 @@ import integration.harness.BasicMultiBranchProject;
 import jenkins.scm.impl.mock.MockSCMController;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.input.ReaderInputStream;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.FlagExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 import javax.xml.transform.Source;
@@ -22,7 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @WithJenkins
 class UpdatingFromXmlWithDisabledFlagTest {
 
-    private String fireSCMSourceBuildsAfterSave;
+    @SuppressWarnings("unused")
+    @RegisterExtension
+    private final FlagExtension<String> fireSCMSourceBuildsAfterSave = FlagExtension.systemProperty("jenkins.branch.MultiBranchProject.fireSCMSourceBuildsAfterSave", "false");
 
     /**
      * All tests in this class only create items and do not affect other global configuration, thus we trade test
@@ -37,17 +40,8 @@ class UpdatingFromXmlWithDisabledFlagTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        fireSCMSourceBuildsAfterSave = System.setProperty("jenkins.branch.MultiBranchProject.fireSCMSourceBuildsAfterSave", "false");
-
         for (TopLevelItem i : r.getInstance().getItems()) {
             i.delete();
-        }
-    }
-
-    @AfterEach
-    void tearDown() {
-        if (fireSCMSourceBuildsAfterSave != null) {
-            System.setProperty("jenkins.branch.MultiBranchProject.fireSCMSourceBuildsAfterSave", fireSCMSourceBuildsAfterSave);
         }
     }
 
