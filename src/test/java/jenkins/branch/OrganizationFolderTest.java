@@ -51,6 +51,7 @@ import jenkins.scm.impl.mock.MockSCMDiscoverChangeRequests;
 import jenkins.scm.impl.mock.MockSCMDiscoverTags;
 import jenkins.scm.impl.mock.MockSCMHead;
 import jenkins.scm.impl.mock.MockSCMNavigator;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -106,6 +107,7 @@ class OrganizationFolderTest {
 
     private JenkinsRule r;
 
+    @AutoClose
     @SuppressWarnings("unused")
     private final LogRecorder logging = new LogRecorder().record(ComputedFolder.class, Level.FINE).record(OrganizationFolder.class, Level.FINE);
 

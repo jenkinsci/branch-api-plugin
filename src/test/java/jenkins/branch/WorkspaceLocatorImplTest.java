@@ -32,6 +32,7 @@ import hudson.slaves.DumbSlave;
 import hudson.slaves.WorkspaceList;
 import jenkins.branch.harness.MultiBranchImpl;
 import jenkins.scm.impl.SingleSCMSource;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,7 @@ class WorkspaceLocatorImplTest {
     @RegisterExtension
     private static final BuildWatcherExtension BUILD_WATCHER = new BuildWatcherExtension();
 
+    @AutoClose
     @SuppressWarnings("unused")
     private final LogRecorder logging = new LogRecorder().record(WorkspaceLocatorImpl.class, Level.FINER);
 

@@ -28,6 +28,7 @@ import integration.harness.BasicMultiBranchProject;
 import java.util.List;
 import java.util.logging.Level;
 import jenkins.scm.impl.mock.MockSCMSource;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
@@ -39,6 +40,7 @@ import static org.hamcrest.Matchers.contains;
 @WithJenkins
 class MultiBranchProjectSourcesTest {
 
+    @AutoClose
     private final LogRecorder logging = new LogRecorder().record(MultiBranchProject.class, Level.FINE);
 
     @LocalData

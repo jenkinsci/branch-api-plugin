@@ -42,6 +42,7 @@ import integration.harness.BasicMultiBranchProject;
 import jenkins.scm.impl.mock.MockSCMController;
 import jenkins.scm.impl.mock.MockSCMDiscoverBranches;
 import jenkins.scm.impl.mock.MockSCMSource;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,7 @@ class RateLimitBranchPropertyTest {
      */
     private static JenkinsRule r;
 
+    @AutoClose
     @SuppressWarnings("unused")
     private static final LogRecorder logging = new LogRecorder().record(RateLimitBranchProperty.class, Level.FINE);
     /**
