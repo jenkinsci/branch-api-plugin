@@ -39,15 +39,9 @@ class MultibranchImplementationTest {
 
     private static Exception check = null;
 
-    private JenkinsRule r;
-
-    @BeforeEach
-    void setUp(JenkinsRule rule) {
-        r = rule;
-    }
 
     @Test
-    void createMultiBranchProjectWithListenerTest() throws Exception {
+    void createMultiBranchProjectWithListenerTest(JenkinsRule r) throws Exception {
         r.jenkins.createProject(MultiBranchImpl.class, "test");
         if (check != null) {
             throw check;

@@ -40,7 +40,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
-import org.jvnet.hudson.test.WithoutJenkins;
 import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
 import org.jvnet.hudson.test.junit.jupiter.FlagExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -70,7 +69,6 @@ class WorkspaceLocatorImplTest {
     @SuppressWarnings("unused")
     private final LogRecorder logging = new LogRecorder().record(WorkspaceLocatorImpl.class, Level.FINER);
 
-    private JenkinsRule r;
 
     @TempDir
     private File tmp;
@@ -83,12 +81,6 @@ class WorkspaceLocatorImplTest {
     @RegisterExtension
     private final FlagExtension<WorkspaceLocatorImpl.Mode> mode = new FlagExtension<>(() -> WorkspaceLocatorImpl.MODE, v -> WorkspaceLocatorImpl.MODE = v);
 
-    @BeforeEach
-    void setUp(JenkinsRule rule) {
-        r = rule;
-    }
-
-    @WithoutJenkins
     @SuppressWarnings("deprecation")
     @Test
     void minimize() {
@@ -154,7 +146,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue({"JENKINS-34564", "JENKINS-38837", "JENKINS-2111"})
     @Test
-    void locate() throws Exception {
+    void locate(JenkinsRule r) throws Exception {
         assertEquals("${JENKINS_HOME}/workspace/${ITEM_FULL_NAME}", r.jenkins.getRawWorkspaceDir());
         MultiBranchImpl stuff = r.createProject(MultiBranchImpl.class, "stuff");
         stuff.getSourcesList().add(new BranchSource(new SingleSCMSource("dev/flow", new NullSCM())));
@@ -172,7 +164,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue({"JENKINS-2111", "JENKINS-41068"})
     @Test
-    void delete() throws Exception {
+    void delete(JenkinsRule r) throws Exception {
         MultiBranchImpl p = r.createProject(MultiBranchImpl.class, "p");
         p.getSourcesList().add(new BranchSource(new SingleSCMSource("master", new NullSCM())));
         BranchSource pr1Source = new BranchSource(new SingleSCMSource("PR-1", new NullSCM()));
@@ -214,7 +206,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue("JENKINS-2111")
     @Test
-    void deleteOffline() throws Exception {
+    void deleteOffline(JenkinsRule r) throws Exception {
         assumeFalse(Functions.isWindows() && System.getenv("CI") != null, "TODO observed to fail on Windows https://github.com/jenkinsci/branch-api-plugin/runs/45521728008");
         WorkspaceLocatorImpl.MODE = WorkspaceLocatorImpl.Mode.ENABLED;
         FreeStyleProject p = r.createFreeStyleProject("a'b");
@@ -237,7 +229,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue({"JENKINS-2111", "JENKINS-58177"})
     @Test
-    void uniquification() throws Exception {
+    void uniquification(JenkinsRule r) throws Exception {
         WorkspaceLocatorImpl.MODE = WorkspaceLocatorImpl.Mode.ENABLED;
         assertEquals("a_b", r.buildAndAssertSuccess(r.createFreeStyleProject("a'b")).getWorkspace().getName());
         assertEquals("a_b_2", r.buildAndAssertSuccess(r.createFreeStyleProject("a(b")).getWorkspace().getName());
@@ -250,7 +242,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue("JENKINS-2111")
     @Test
-    void move() throws Exception {
+    void move(JenkinsRule r) throws Exception {
         WorkspaceLocatorImpl.MODE = WorkspaceLocatorImpl.Mode.ENABLED;
         FreeStyleProject p = r.createFreeStyleProject("old");
         DumbSlave s = r.createSlave("remote", null, null);
@@ -272,7 +264,7 @@ class WorkspaceLocatorImplTest {
 
     @Issue("JENKINS-54640")
     @Test
-    void collisions() throws Exception {
+    void collisions(JenkinsRule r) throws Exception {
         WorkspaceLocatorImpl.MODE = WorkspaceLocatorImpl.Mode.ENABLED;
         FilePath firstWs = r.buildAndAssertSuccess(r.createFreeStyleProject("first-project-with-a-rather-long-name")).getWorkspace();
         assertEquals("_project-with-a-rather-long-name", firstWs.getName());

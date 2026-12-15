@@ -50,18 +50,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @WithGitSampleRepo
 class OverrideIndexTriggersJobPropertyTest {
 
-    private JenkinsRule r;
-    private GitSampleRepoRule sampleRepo;
-
-    @BeforeEach
-    void setUp(JenkinsRule rule, GitSampleRepoRule repo) {
-        r = rule;
-        sampleRepo = repo;
-    }
 
     @Issue("JENKINS-37219")
     @Test
-    void overridesDisabledBranch() throws Exception {
+    void overridesDisabledBranch(JenkinsRule r, GitSampleRepoRule sampleRepo) throws Exception {
         sampleRepo.init();
         sampleRepo.git("checkout", "-b", "newfeature");
         sampleRepo.write("stuff", "content");
@@ -123,7 +115,7 @@ class OverrideIndexTriggersJobPropertyTest {
 
     @Issue("JENKINS-37219")
     @Test
-    void overridesDisabledOrg() throws Exception {
+    void overridesDisabledOrg(JenkinsRule r, GitSampleRepoRule sampleRepo) throws Exception {
         sampleRepo.init();
         sampleRepo.git("checkout", "-b", "newfeature");
         sampleRepo.write("stuff", "content");
@@ -196,7 +188,7 @@ class OverrideIndexTriggersJobPropertyTest {
 
     @Issue("JENKINS-37219")
     @Test
-    void overridesEnabled() throws Exception {
+    void overridesEnabled(JenkinsRule r, GitSampleRepoRule sampleRepo) throws Exception {
         sampleRepo.init();
         sampleRepo.write("stuff", "content");
         sampleRepo.git("add", "stuff");

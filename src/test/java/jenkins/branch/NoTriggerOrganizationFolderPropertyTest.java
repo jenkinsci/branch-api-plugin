@@ -52,18 +52,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @WithGitSampleRepo
 class NoTriggerOrganizationFolderPropertyTest {
 
-    private JenkinsRule r;
-    private GitSampleRepoRule sampleRepo;
-
-    @BeforeEach
-    void setUp(JenkinsRule rule, GitSampleRepoRule repo) {
-        r = rule;
-        sampleRepo = repo;
-    }
 
     @Issue("JENKINS-32396")
     @Test
-    void smokes() throws Exception {
+    void smokes(JenkinsRule r, GitSampleRepoRule sampleRepo) throws Exception {
         sampleRepo.init();
         sampleRepo.git("checkout", "-b", "newfeature");
         sampleRepo.write("stuff", "content");
