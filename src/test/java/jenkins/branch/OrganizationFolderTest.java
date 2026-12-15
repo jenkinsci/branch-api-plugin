@@ -66,6 +66,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.logging.Level;
 
 import static jenkins.branch.matchers.Extracting.extracting;
@@ -207,7 +208,7 @@ class OrganizationFolderTest {
     @Test
     void deletedMarker() throws Exception {
         assumeTrue(
-            ExtensionList.lookup(MultiBranchProjectFactoryDescriptor.class).stream().map(d -> d.clazz).toList().containsAll(List.of(MockFactory.class, BasicMultiBranchProjectFactory.class)),
+            ExtensionList.lookup(MultiBranchProjectFactoryDescriptor.class).stream().map(d -> d.clazz).collect(Collectors.toSet()).equals(Set.of(MockFactory.class, BasicMultiBranchProjectFactory.class)),
             "TODO fails if jth.jenkins-war.path includes WorkflowMultiBranchProjectFactory since SingleSCMSource ignores SCMSourceCriteria");
         OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
         List<MultiBranchProjectFactory> projectFactories = top.getProjectFactories();
