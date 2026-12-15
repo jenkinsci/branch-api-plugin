@@ -68,7 +68,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @WithJenkins
 class RateLimitBranchPropertyTest {
@@ -209,7 +209,7 @@ class RateLimitBranchPropertyTest {
             // it can take more than the requested delay... that's ok, but it should not be
             // more than 500ms longer (i.e. 5 of our Queue.maintain loops above)
             final long delay = (long)(60.f * 60.f / rate * 1000);
-            assumeTrue(
+            assertTrue(
                     System.currentTimeMillis() - startTime >= delay - 200L
                             && System.currentTimeMillis() - startTime <= delay + 500L,
             "At least the rate implied delay but no more than 500ms longer"
@@ -298,7 +298,7 @@ class RateLimitBranchPropertyTest {
             // it can take more than the requested delay... that's ok, but it should not be
             // more than 500ms longer (i.e. 5 of our Queue.maintain loops above)
             final long delay = (long)(60.f * 60.f / rate * 1000);
-            assumeTrue(
+            assertTrue(
                     secondBuild.getStartTimeInMillis() - firstBuild.getStartTimeInMillis() >= delay - 200L
                             && secondBuild.getStartTimeInMillis() - firstBuild.getStartTimeInMillis() <= delay + 500L,
                     "At least the rate implied delay but no more than 500ms longer"

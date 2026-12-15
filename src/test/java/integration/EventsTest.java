@@ -119,8 +119,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @WithJenkins
 class EventsTest {
@@ -510,23 +509,23 @@ class EventsTest {
             prj.getSourcesList().add(new BranchSource(source));
             prj.scheduleBuild2(0).getFuture().get();
             r.waitUntilNoActivity();
-            assumeFalse(prj.getItems().isEmpty(), "We now have projects");
+            assertThat("We now have projects", prj.getItems(), not(empty()));
             FreeStyleProject master = prj.getItem("master");
-            assumeTrue(master == null, "We have no master branch");
+            assertNull(master, "We have no master branch");
             FreeStyleProject tag = prj.getItem("master-1.0");
-            assumeTrue(tag == null, "We have no master-1.0 tag");
+            assertNull(tag, "We have no master-1.0 tag");
             FreeStyleProject cr = prj.getItem("CR-" + crNum);
-            assumeTrue(cr == null, "We have no plan CR");
+            assertNull(cr, "We have no plan CR");
             FreeStyleProject crMerge = prj.getItem("CR-" + crNum+"-merge");
-            assumeTrue(crMerge != null, "We now have the merge change request");
+            assertNotNull(crMerge, "We now have the merge change request");
             FreeStyleProject crHead = prj.getItem("CR-" + crNum+"-head");
-            assumeTrue(crHead != null, "We now have the head change request");
-            assumeTrue(prj.getItems().containsAll(List.of(crMerge, crHead)), "We have change requests but no tags or branches");
+            assertNotNull(crHead, "We now have the head change request");
+            assertTrue(prj.getItems().containsAll(List.of(crMerge, crHead)), "We have change requests but no tags or branches");
             r.waitUntilNoActivity();
-            assumeTrue(crMerge.getLastBuild() != null, "The merge change request was built");
-            assumeTrue(crMerge.getLastBuild().getNumber() == 1, "The merge change request was built");
-            assumeTrue(crHead.getLastBuild() != null, "The head change request was built");
-            assumeTrue(crHead.getLastBuild().getNumber() == 1, "The head change request was built");
+            assertNotNull(crMerge.getLastBuild(), "The merge change request was built");
+            assertEquals(1, crMerge.getLastBuild().getNumber(), "The merge change request was built");
+            assertNotNull(crHead.getLastBuild(), "The head change request was built");
+            assertEquals(1, crHead.getLastBuild().getNumber(), "The head change request was built");
             c.addFile("foo", "master", "change the target", "file.txt", new byte[]{0});
             prj.scheduleBuild2(0).getFuture().get();
             r.waitUntilNoActivity();

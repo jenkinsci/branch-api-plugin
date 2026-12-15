@@ -31,7 +31,6 @@ import hudson.model.ItemGroup;
 import hudson.model.Job;
 import hudson.model.StringParameterDefinition;
 import hudson.model.TopLevelItem;
-import hudson.util.VersionNumber;
 import integration.harness.BasicDummyStepBranchProperty;
 import integration.harness.BasicMultiBranchProject;
 import jenkins.model.Jenkins;
@@ -59,7 +58,6 @@ import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 @WithJenkins
 class ParameterDefinitionBranchPropertyTest {
@@ -132,7 +130,6 @@ class ParameterDefinitionBranchPropertyTest {
     @Issue("JENKINS-61438")
     @Test
     void choiceParameterIssue() throws Exception {
-        assumeTrue(Jenkins.getVersion().isNewerThanOrEqualTo(new VersionNumber("2.242")));
         try (MockSCMController c = MockSCMController.create()) {
             c.createRepository("foo");
             BasicMultiBranchProject prj = r.jenkins.createProject(BasicMultiBranchProject.class, "foo");
