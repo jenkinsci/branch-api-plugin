@@ -209,9 +209,9 @@ class RateLimitBranchPropertyTest {
             // it can take more than the requested delay... that's ok, but it should not be
             // more than 500ms longer (i.e. 5 of our Queue.maintain loops above)
             final long delay = (long)(60.f * 60.f / rate * 1000);
+            final long elapsed = System.currentTimeMillis() - startTime;
             assertTrue(
-                    System.currentTimeMillis() - startTime >= delay - 200L
-                            && System.currentTimeMillis() - startTime <= delay + 500L,
+                    elapsed >= delay - 200L && elapsed <= delay + 500L,
             "At least the rate implied delay but no more than 500ms longer"
             );
             future.get();
