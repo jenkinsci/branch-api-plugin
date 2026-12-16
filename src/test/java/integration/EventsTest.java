@@ -48,16 +48,22 @@ import jenkins.branch.BranchBuildStrategy;
 import jenkins.branch.BranchBuildStrategyDescriptor;
 import jenkins.branch.BranchSource;
 import jenkins.branch.MultiBranchProject;
+import jenkins.branch.MultiBranchProjectFactory;
+import jenkins.branch.MultiBranchProjectFactoryDescriptor;
 import jenkins.branch.NameEncoder;
 import jenkins.branch.OrganizationFolder;
+import jenkins.model.Jenkins;
 import jenkins.scm.api.SCMEvent;
 import jenkins.scm.api.SCMEvents;
 import jenkins.scm.api.SCMFile;
 import jenkins.scm.api.SCMHead;
 import jenkins.scm.api.SCMHeadEvent;
+import jenkins.scm.api.SCMNavigatorDescriptor;
 import jenkins.scm.api.SCMRevision;
 import jenkins.scm.api.SCMSource;
+import jenkins.scm.api.SCMSourceCriteria;
 import jenkins.scm.api.SCMSourceEvent;
+import jenkins.scm.api.SCMSourceObserver;
 import jenkins.scm.api.SCMSourceOwner;
 import jenkins.scm.api.mixin.ChangeRequestCheckoutStrategy;
 import jenkins.scm.api.mixin.ChangeRequestSCMHead;
@@ -76,6 +82,7 @@ import jenkins.scm.impl.mock.MockSCMRevision;
 import jenkins.scm.impl.mock.MockSCMSource;
 import jenkins.scm.impl.mock.MockSCMSourceEvent;
 import jenkins.scm.impl.mock.MockSCMSourceSaveListener;
+import jenkins.scm.impl.trait.RegexSCMHeadFilterTrait;
 import jenkins.scm.impl.trait.WildcardSCMSourceFilterTrait;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeAll;
@@ -95,6 +102,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -2900,6 +2908,155 @@ class EventsTest {
             assertNotNull(scmLastSeenRevision2);
             assertNull(prj.getProjectFactory().getRevision(master));
             assertThat(scmLastSeenRevision1, not(scmLastSeenRevision2));
+        }
+    }
+
+    @Test
+    void given_orgFolder_when_eventForExcludedBranchOnExistingChild_then_doesNotVisitOrRecognizeAgain()
+            throws Exception {
+        try (MockSCMController c = MockSCMController.create()) {
+            c.createRepository("foo");
+            c.addFile("foo", "master", "adding marker", "marker.txt", "A marker".getBytes());
+            c.cloneBranch("foo", "master", "excluded");
+
+            AtomicInteger recognizesCalls = new AtomicInteger();
+            OrganizationFolder prj = r.jenkins.createProject(OrganizationFolder.class, "org");
+            prj.getSCMNavigators().add(new MockSCMNavigator(c, new MockSCMDiscoverBranches(),
+                    new RegexSCMHeadFilterTrait("^master$")));
+            prj.getProjectFactories().replaceBy(Collections.singletonList(
+                    new CountingBasicMultiBranchProjectFactory(
+                            new BasicSCMSourceCriteria("marker.txt"), recognizesCalls)));
+
+            prj.scheduleBuild2(0).getFuture().get();
+            r.waitUntilNoActivity();
+            BasicMultiBranchProject foo = (BasicMultiBranchProject) prj.getItem("foo");
+            assertThat("Child project was created", foo, notNullValue());
+            assertThat("Child project is buildable", foo.isBuildable(), is(true));
+            assertThat("Master branch exists", foo.getItem("master"), notNullValue());
+            assertThat("Excluded branch does not exist", foo.getItem("excluded"), nullValue());
+
+            recognizesCalls.set(0);
+            boolean hadEventsFileBefore = prj.getComputation().getEventsFile().isFile();
+            long eventsLengthBefore = hadEventsFileBefore ? prj.getComputation().getEventsFile().length() : 0L;
+
+            c.addFile("foo", "excluded", "push on excluded branch", "other.txt", "data".getBytes());
+            fire(new ExcludedMockSCMHeadEvent(SCMEvent.Type.UPDATED, c, "foo", "excluded", c.getRevision("foo", "excluded")));
+
+            assertThat("Org folder should not visitSources for an existing buildable child",
+                    prj.getComputation().getEventsFile().isFile()
+                            ? prj.getComputation().getEventsFile().length() : 0L,
+                    is(eventsLengthBefore));
+            assertThat("Org folder should not re-recognize an existing buildable child",
+                    recognizesCalls.get(), is(0));
+            assertThat("Excluded branch still does not exist", foo.getItem("excluded"), nullValue());
+        }
+    }
+
+    @Test
+    void given_orgFolder_when_eventForExcludedBranchOnNestedExistingChild_then_recognizesIsNotCalled()
+            throws Exception {
+        try (MockSCMController c = MockSCMController.create()) {
+            c.createRepository("foo");
+            c.addFile("foo", "master", "adding marker", "marker.txt", "A marker".getBytes());
+            c.cloneBranch("foo", "master", "excluded");
+
+            AtomicInteger recognizesCalls = new AtomicInteger();
+            AtomicInteger visitCalls = new AtomicInteger();
+            OrganizationFolder prj = r.jenkins.createProject(OrganizationFolder.class, "org-nested");
+            prj.getSCMNavigators().add(new NestedProjectMockSCMNavigator(c, visitCalls));
+            prj.getProjectFactories().replaceBy(Collections.singletonList(
+                    new CountingBasicMultiBranchProjectFactory(
+                            new BasicSCMSourceCriteria("marker.txt"), recognizesCalls)));
+
+            prj.scheduleBuild2(0).getFuture().get();
+            r.waitUntilNoActivity();
+            BasicMultiBranchProject foo = (BasicMultiBranchProject) prj.getItem(NameEncoder.encode("nested/foo"));
+            assertThat("Nested child project was created", foo, notNullValue());
+            assertThat("Nested child project is buildable", foo.isBuildable(), is(true));
+
+            recognizesCalls.set(0);
+            visitCalls.set(0);
+
+            c.addFile("foo", "excluded", "push on excluded branch", "other.txt", "data".getBytes());
+            fire(new ExcludedMockSCMHeadEvent(SCMEvent.Type.UPDATED, c, "foo", "excluded", c.getRevision("foo", "excluded")));
+
+            assertThat("Nested navigator was called when sourceName differs from folder name",
+                    visitCalls.get(), is(1));
+            assertThat("complete() must skip recognizes() for an existing buildable child",
+                    recognizesCalls.get(), is(0));
+        }
+    }
+
+    private static class ExcludedMockSCMHeadEvent extends MockSCMHeadEvent {
+        ExcludedMockSCMHeadEvent(SCMEvent.Type type, MockSCMController controller, String repository,
+                                 String head, String revision) {
+            super(type, controller, repository, head, revision);
+        }
+
+        @Override
+        public Map<SCMHead, SCMRevision> heads(SCMSource source) {
+            return Collections.emptyMap();
+        }
+    }
+
+    private static class CountingBasicMultiBranchProjectFactory extends BasicMultiBranchProjectFactory {
+        private final transient AtomicInteger recognizesCalls;
+
+        CountingBasicMultiBranchProjectFactory(SCMSourceCriteria criteria, AtomicInteger recognizesCalls) {
+            super(criteria);
+            this.recognizesCalls = recognizesCalls;
+        }
+
+        @Override
+        public boolean recognizes(@NonNull hudson.model.ItemGroup<?> parent, @NonNull String name,
+                                  @NonNull List<? extends SCMSource> scmSources,
+                                  @NonNull Map<String, Object> attributes,
+                                  @CheckForNull SCMHeadEvent<?> event,
+                                  @NonNull TaskListener listener) throws IOException, InterruptedException {
+            recognizesCalls.incrementAndGet();
+            return super.recognizes(parent, name, scmSources, attributes, event, listener);
+        }
+
+        @Override
+        public MultiBranchProjectFactoryDescriptor getDescriptor() {
+            return (MultiBranchProjectFactoryDescriptor) Jenkins.get()
+                    .getDescriptorOrDie(BasicMultiBranchProjectFactory.class);
+        }
+    }
+
+    private static class NestedProjectMockSCMNavigator extends MockSCMNavigator {
+        private final transient MockSCMController controller;
+        private final transient AtomicInteger visitCalls;
+
+        NestedProjectMockSCMNavigator(MockSCMController controller, AtomicInteger visitCalls) {
+            super(controller, new MockSCMDiscoverBranches(), new RegexSCMHeadFilterTrait("^master$"));
+            this.controller = controller;
+            this.visitCalls = visitCalls;
+        }
+
+        @Override
+        public void visitSources(@NonNull SCMSourceObserver observer, @NonNull SCMHeadEvent<?> event)
+                throws IOException, InterruptedException {
+            visitCalls.incrementAndGet();
+            if ("foo".equals(event.getSourceName())) {
+                SCMSourceObserver.ProjectObserver projectObserver = observer.observe("nested/foo");
+                projectObserver.addSource(new MockSCMSource(controller, "foo",
+                        new MockSCMDiscoverBranches(), new RegexSCMHeadFilterTrait("^master$")));
+                projectObserver.complete();
+            }
+        }
+
+        @Override
+        public void visitSources(@NonNull SCMSourceObserver observer) throws IOException, InterruptedException {
+            SCMSourceObserver.ProjectObserver projectObserver = observer.observe("nested/foo");
+            projectObserver.addSource(new MockSCMSource(controller, "foo",
+                    new MockSCMDiscoverBranches(), new RegexSCMHeadFilterTrait("^master$")));
+            projectObserver.complete();
+        }
+
+        @Override
+        public SCMNavigatorDescriptor getDescriptor() {
+            return (SCMNavigatorDescriptor) Jenkins.get().getDescriptorOrDie(MockSCMNavigator.class);
         }
     }
 
