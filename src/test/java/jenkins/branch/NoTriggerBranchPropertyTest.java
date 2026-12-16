@@ -62,21 +62,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @WithJenkins
-@WithGitSampleRepo
 class NoTriggerBranchPropertyTest {
 
-    private JenkinsRule r;
-    private GitSampleRepoRule sampleRepo;
-
-    @BeforeEach
-    void setUp(JenkinsRule rule, GitSampleRepoRule repo) {
-        r = rule;
-        sampleRepo = repo;
-    }
 
     @Issue("JENKINS-32396")
+    @WithGitSampleRepo
     @Test
-    void smokes() throws Exception {
+    void smokes(JenkinsRule r, GitSampleRepoRule sampleRepo) throws Exception {
         sampleRepo.init();
         sampleRepo.git("checkout", "-b", "newfeature");
         sampleRepo.write("stuff", "content");
@@ -136,9 +128,9 @@ class NoTriggerBranchPropertyTest {
 
     @Issue("JENKINS-63673")
     @Test
-    void suppressNothing() throws Exception {
+    void suppressNothing(JenkinsRule r) throws Exception {
         try (MockSCMController controller = MockSCMController.create()) {
-            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.NONE);
+            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.NONE, r);
             assertThat(project.getNextBuildNumber(), is(1));
             project.triggerIndexing();
             assertThat(project.getNextBuildNumber(), is(2));
@@ -153,9 +145,9 @@ class NoTriggerBranchPropertyTest {
 
     @Issue("JENKINS-63673")
     @Test
-    void suppressIndexing() throws Exception {
+    void suppressIndexing(JenkinsRule r) throws Exception {
         try (MockSCMController controller = MockSCMController.create()) {
-            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.INDEXING);
+            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.INDEXING, r);
             assertThat(project.getNextBuildNumber(), is(1));
             project.triggerIndexing();
             assertThat(project.getNextBuildNumber(), is(1));
@@ -170,9 +162,9 @@ class NoTriggerBranchPropertyTest {
 
     @Issue("JENKINS-63673")
     @Test
-    void suppressEvents() throws Exception {
+    void suppressEvents(JenkinsRule r) throws Exception {
         try (MockSCMController controller = MockSCMController.create()) {
-            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.EVENTS);
+            ProjectWrapper project = createProject(controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy.EVENTS, r);
             assertThat(project.getNextBuildNumber(), is(1));
             project.triggerIndexing();
             assertThat(project.getNextBuildNumber(), is(2));
@@ -185,7 +177,7 @@ class NoTriggerBranchPropertyTest {
         }
     }
 
-    private ProjectWrapper createProject(MockSCMController controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy strategy) throws Exception {
+    private ProjectWrapper createProject(MockSCMController controller, NoTriggerMultiBranchQueueDecisionHandler.SuppressionStrategy strategy, JenkinsRule r) throws Exception {
         String repositoryName = "verify-suppression";
         controller.createRepository(repositoryName);
         MultiBranchImpl project = r.jenkins.createProject(MultiBranchImpl.class, "verifySuppressionJob");
@@ -202,7 +194,7 @@ class NoTriggerBranchPropertyTest {
 
     @Issue("JENKINS-63673")
     @Test
-    void suppressAllWhenJobCreatedBeforeAddingTheSuppressionStrategyParameter() throws Exception {
+    void suppressAllWhenJobCreatedBeforeAddingTheSuppressionStrategyParameter(JenkinsRule r) throws Exception {
         try (MockSCMController controller = MockSCMController.create()) {
             String repositoryName = "repoName";
             controller.createRepository(repositoryName);

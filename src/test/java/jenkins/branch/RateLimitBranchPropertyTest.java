@@ -42,6 +42,7 @@ import integration.harness.BasicMultiBranchProject;
 import jenkins.scm.impl.mock.MockSCMController;
 import jenkins.scm.impl.mock.MockSCMDiscoverBranches;
 import jenkins.scm.impl.mock.MockSCMSource;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,7 +69,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @WithJenkins
 class RateLimitBranchPropertyTest {
@@ -87,6 +88,7 @@ class RateLimitBranchPropertyTest {
      */
     private static JenkinsRule r;
 
+    @AutoClose
     @SuppressWarnings("unused")
     private static final LogRecorder logging = new LogRecorder().record(RateLimitBranchProperty.class, Level.FINE);
     /**
@@ -209,9 +211,9 @@ class RateLimitBranchPropertyTest {
             // it can take more than the requested delay... that's ok, but it should not be
             // more than 500ms longer (i.e. 5 of our Queue.maintain loops above)
             final long delay = (long)(60.f * 60.f / rate * 1000);
-            assumeTrue(
-                    System.currentTimeMillis() - startTime >= delay - 200L
-                            && System.currentTimeMillis() - startTime <= delay + 500L,
+            final long elapsed = System.currentTimeMillis() - startTime;
+            assertTrue(
+                    elapsed >= delay - 200L && elapsed <= delay + 500L,
             "At least the rate implied delay but no more than 500ms longer"
             );
             future.get();
@@ -298,7 +300,7 @@ class RateLimitBranchPropertyTest {
             // it can take more than the requested delay... that's ok, but it should not be
             // more than 500ms longer (i.e. 5 of our Queue.maintain loops above)
             final long delay = (long)(60.f * 60.f / rate * 1000);
-            assumeTrue(
+            assertTrue(
                     secondBuild.getStartTimeInMillis() - firstBuild.getStartTimeInMillis() >= delay - 200L
                             && secondBuild.getStartTimeInMillis() - firstBuild.getStartTimeInMillis() <= delay + 500L,
                     "At least the rate implied delay but no more than 500ms longer"

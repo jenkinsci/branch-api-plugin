@@ -51,6 +51,7 @@ import jenkins.scm.impl.mock.MockSCMDiscoverChangeRequests;
 import jenkins.scm.impl.mock.MockSCMDiscoverTags;
 import jenkins.scm.impl.mock.MockSCMHead;
 import jenkins.scm.impl.mock.MockSCMNavigator;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
@@ -66,6 +67,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.logging.Level;
 
 import static jenkins.branch.matchers.Extracting.extracting;
@@ -103,18 +105,13 @@ class OrganizationFolderTest {
         }
     }
 
-    private JenkinsRule r;
 
+    @AutoClose
     @SuppressWarnings("unused")
     private final LogRecorder logging = new LogRecorder().record(ComputedFolder.class, Level.FINE).record(OrganizationFolder.class, Level.FINE);
 
-    @BeforeEach
-    void setUp(JenkinsRule rule) {
-        r = rule;
-    }
-
     @Test
-    void configRoundTrip() throws Exception {
+    void configRoundTrip(JenkinsRule r) throws Exception {
         try (MockSCMController c = MockSCMController.create()) {
             c.createRepository("stuff");
             OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
@@ -137,7 +134,7 @@ class OrganizationFolderTest {
 
     @Issue("JENKINS-48837")
     @Test
-    void verifyBranchPropertiesAppliedOnNewProjects() throws Exception {
+    void verifyBranchPropertiesAppliedOnNewProjects(JenkinsRule r) throws Exception {
         try (MockSCMController c = MockSCMController.create()) {
             c.createRepository("stuff");
             OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
@@ -177,7 +174,7 @@ class OrganizationFolderTest {
 
     @Test
     @Issue("JENKINS-31516")
-    void indexChildrenOnOrganizationFolderIndex() throws Exception {
+    void indexChildrenOnOrganizationFolderIndex(JenkinsRule r) throws Exception {
         try (MockSCMController c = MockSCMController.create()) {
             c.createRepository("stuff");
             OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
@@ -194,7 +191,7 @@ class OrganizationFolderTest {
 
     @Issue("JENKINS-32782")
     @Test
-    void emptyViewEquality() throws Exception {
+    void emptyViewEquality(JenkinsRule r) throws Exception {
         OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
         View emptyView = top.getPrimaryView();
         assertEquals(BaseEmptyView.VIEW_NAME, emptyView.getViewName());
@@ -205,9 +202,9 @@ class OrganizationFolderTest {
 
     @Issue("JENKINS-34246")
     @Test
-    void deletedMarker() throws Exception {
+    void deletedMarker(JenkinsRule r) throws Exception {
         assumeTrue(
-            ExtensionList.lookup(MultiBranchProjectFactoryDescriptor.class).stream().map(d -> d.clazz).toList().containsAll(List.of(MockFactory.class, BasicMultiBranchProjectFactory.class)),
+            ExtensionList.lookup(MultiBranchProjectFactoryDescriptor.class).stream().map(d -> d.clazz).collect(Collectors.toSet()).equals(Set.of(MockFactory.class, BasicMultiBranchProjectFactory.class)),
             "TODO fails if jth.jenkins-war.path includes WorkflowMultiBranchProjectFactory since SingleSCMSource ignores SCMSourceCriteria");
         OrganizationFolder top = r.jenkins.createProject(OrganizationFolder.class, "top");
         List<MultiBranchProjectFactory> projectFactories = top.getProjectFactories();
@@ -233,7 +230,7 @@ class OrganizationFolderTest {
      * when {@link OrganizationFolder#onCreatedFromScratch()} is called.
      */
     @Test
-    void defaultFactoriesWhenNeeded() {
+    void defaultFactoriesWhenNeeded(JenkinsRule r) {
 
         // programmatically create an OrganizationFolder
         OrganizationFolder newbie = new OrganizationFolder( r.jenkins, "newbie" );
@@ -300,7 +297,7 @@ class OrganizationFolderTest {
      * it should not add any other factories when {@link OrganizationFolder#onCreatedFromScratch()} is called.
      */
     @Test
-    void noDefaultFactoriesWhenNotNeeded() {
+    void noDefaultFactoriesWhenNotNeeded(JenkinsRule r) {
 
         // programmatically create an OrganizationFolder
         OrganizationFolder newbie = new OrganizationFolder( r.jenkins, "newbie" );
@@ -332,7 +329,7 @@ class OrganizationFolderTest {
     }
 
     @Test
-    void modifyAclsWhenInComputedFolder() {
+    void modifyAclsWhenInComputedFolder(JenkinsRule r) {
 
         Set<Permission> suppressed_permissions =
                 Set.of(Item.CONFIGURE, Item.DELETE, View.CONFIGURE, View.CREATE, View.DELETE);
@@ -375,7 +372,7 @@ class OrganizationFolderTest {
     }
 
     @Test
-    void modifyAclsWhenNotInComputedFolder() throws IOException {
+    void modifyAclsWhenNotInComputedFolder(JenkinsRule r) throws IOException {
 
         Set<Permission> suppressed_permissions =
                 Set.of(Item.CONFIGURE, Item.DELETE, View.CONFIGURE, View.CREATE, View.DELETE);
