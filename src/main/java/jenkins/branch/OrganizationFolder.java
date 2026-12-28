@@ -1023,6 +1023,18 @@ public final class OrganizationFolder extends ComputedFolder<MultiBranchProject<
                                 }
                             }
                             if (navigator != null) {
+                                String sourceName = event.getSourceName();
+                                if (sourceName != null) {
+                                    MultiBranchProject<?, ?> existing = p.getItem(NameEncoder.encode(sourceName));
+                                    if (existing != null && existing.isBuildable()) {
+                                        global.getLogger()
+                                                .format("Project %s already has a corresponding sub-project%n",
+                                                        p.getFullName());
+                                        navigator = null;
+                                    }
+                                }
+                            }
+                            if (navigator != null) {
                                 global.getLogger()
                                         .format("Project %s does not have a corresponding sub-project%n",
                                                 p.getFullName());
@@ -1359,6 +1371,14 @@ public final class OrganizationFolder extends ComputedFolder<MultiBranchProject<
                 @Override
                 public void complete() throws IllegalStateException, IOException, InterruptedException {
                     try {
+                        String folderName = NameEncoder.encode(projectName);
+                        // HACK: observer.shouldUpdate will restore the buildable flag of the child, so pre-inspect
+                        MultiBranchProject<?, ?> existing = items.get(folderName);
+                        boolean wasBuildable = existing != null && existing.isBuildable();
+                        boolean wasDisabled = existing != null && existing.isDisabled();
+                        if (event instanceof SCMHeadEvent && wasBuildable) {
+                            return;
+                        }
                         MultiBranchProjectFactory factory = null;
                         Map<String, Object> attributes = Collections.emptyMap();
                         for (MultiBranchProjectFactory candidateFactory : projectFactories) {
@@ -1372,11 +1392,6 @@ public final class OrganizationFolder extends ComputedFolder<MultiBranchProject<
                         if (factory == null) {
                             return;
                         }
-                        String folderName = NameEncoder.encode(projectName);
-                        // HACK: observer.shouldUpdate will restore the buildable flag of the child, so pre-inspect
-                        MultiBranchProject<?, ?> existing = items.get(folderName);
-                        boolean wasBuildable = existing != null && existing.isBuildable();
-                        boolean wasDisabled = existing != null && existing.isDisabled();
                         // END_HACK: now that we know if it was buildable, we can now proceed to see about updating
                         existing = observer.shouldUpdate(folderName);
                         try {
