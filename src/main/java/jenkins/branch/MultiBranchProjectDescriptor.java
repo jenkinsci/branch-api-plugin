@@ -230,11 +230,7 @@ public abstract class MultiBranchProjectDescriptor extends AbstractFolderDescrip
             if (factory.isProject(item)) {
                 return NameEncoder.encode(factory.getBranch(item).getName());
             }
-            String name = item.getName();
-            if (name != null) {
-                return NameEncoder.encode(name);
-            }
-            return null;
+            return NameEncoder.encode(item.getName());
         }
 
         @Override
@@ -244,11 +240,7 @@ public abstract class MultiBranchProjectDescriptor extends AbstractFolderDescrip
             if (factory.isProject(item)) {
                 return NameMangler.apply(factory.getBranch(item).getName());
             }
-            String name = item.getName();
-            if (name != null) {
-                return NameMangler.apply(name);
-            }
-            return null;
+            return NameMangler.apply(item.getName());
         }
 
         @Override

@@ -852,11 +852,7 @@ public final class OrganizationFolder extends ComputedFolder<MultiBranchProject<
             if (property != null) {
                 return NameEncoder.encode(property.getName());
             }
-            String name = item.getName();
-            if (name != null) {
-                return NameEncoder.encode(name);
-            }
-            return null;
+            return NameEncoder.encode(item.getName());
         }
 
         @Override
@@ -866,11 +862,7 @@ public final class OrganizationFolder extends ComputedFolder<MultiBranchProject<
             if (property != null) {
                 return NameMangler.apply(property.getName());
             }
-            String name = item.getName();
-            if (name != null) {
-                return NameMangler.apply(name);
-            }
-            return null;
+            return NameMangler.apply(item.getName());
         }
 
         @Override
