@@ -1,5 +1,8 @@
 package jenkins.branch;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.Extension;
+import hudson.model.ViewDescriptor;
 import hudson.model.ViewGroup;
 
 /**
@@ -13,5 +16,19 @@ public class OrganizationFolderEmptyView extends BaseEmptyView {
      */
     public OrganizationFolderEmptyView(ViewGroup owner) {
         super(owner);
+    }
+
+    @Extension
+    public static class DescriptorImpl extends ViewDescriptor {
+        @NonNull
+        @Override
+        public String getDisplayName() {
+            return "Organization Folder Welcome view";
+        }
+
+        @Override
+        public boolean isInstantiable() {
+            return false;
+        }
     }
 }
