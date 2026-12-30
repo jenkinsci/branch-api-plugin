@@ -23,6 +23,9 @@
  */
 package jenkins.branch;
 
+import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.Extension;
+import hudson.model.ViewDescriptor;
 import hudson.model.ViewGroup;
 
 /**
@@ -36,5 +39,19 @@ public class MultiBranchProjectEmptyView extends BaseEmptyView {
      */
     public MultiBranchProjectEmptyView(ViewGroup owner) {
         super(owner);
+    }
+
+    @Extension
+    public static class DescriptorImpl extends ViewDescriptor {
+        @NonNull
+        @Override
+        public String getDisplayName() {
+            return "Multibranch Project Welcome view";
+        }
+
+        @Override
+        public boolean isInstantiable() {
+            return false;
+        }
     }
 }
